@@ -1,0 +1,12 @@
+# Serve index.php when accessing the admin directory
+DirectoryIndex index.php
+
+# Enable URL rewriting
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    
+    # If the requested file/directory doesn't exist, try index.php
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ index.php [L]
+</IfModule>
