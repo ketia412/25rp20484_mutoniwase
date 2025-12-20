@@ -88,41 +88,38 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v3
     
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
-      with:
-        driver: docker
-      env:
-        DOCKER_CLI_EXPERIMENTAL: enabled
-    
     - name: Login to Docker Hub
       uses: docker/login-action@v2
       with:
         username: ${{ secrets.DOCKER_USERNAME }}
         password: ${{ secrets.DOCKER_PASSWORD }}
     
-    - name: Extract metadata (tags, labels)
-      id: meta
-      uses: docker/metadata-action@v4
-      with:
-        images: ${{ secrets.DOCKER_USERNAME }}/${{ env.DOCKER_IMAGE }}
-        tags: |
-          type=ref,event=branch
-          type=ref,event=pr
-          type=sha,prefix={{branch}}-
-          type=raw,value=latest,enable={{is_default_branch}}
-          type=raw,value=v1.0
+    - name: Set up Docker Build
+      run: |
+        echo "Setting up Docker build environment..."
+        docker --version
+        docker buildx version || echo "Buildx not available, using standard build"
     
     - name: Build and push Docker image
-      uses: docker/build-push-action@v4
-      with:
-        context: .
-        file: docker/Dockerfile
-        push: true
-        tags: ${{ steps.meta.outputs.tags }}
-        labels: ${{ steps.meta.outputs.labels }}
-        cache-from: type=registry,ref=${{ secrets.DOCKER_USERNAME }}/${{ env.DOCKER_IMAGE }}:buildcache
-        cache-to: type=registry,ref=${{ secrets.DOCKER_USERNAME }}/${{ env.DOCKER_IMAGE }}:buildcache,mode=max
+      run: |
+        # Set image name and tag
+        IMAGE_NAME="${{ secrets.DOCKER_USERNAME }}/${{ env.DOCKER_IMAGE }}"
+        
+        # Build the Docker image
+        echo "Building Docker image..."
+        docker build -f docker/Dockerfile -t $IMAGE_NAME:latest .
+        
+        # Tag and push the image
+        echo "Pushing Docker image..."
+        docker push $IMAGE_NAME:latest
+        
+        # If this is the main branch, also tag as v1.0
+        if [ "${{ github.ref_name }}" = "main" ]; then
+          docker tag $IMAGE_NAME:latest $IMAGE_NAME:v1.0
+          docker push $IMAGE_NAME:v1.0
+        fi
+        
+        echo "Image built and pushed successfully"
     
     - name: Test Docker image
       run: |
