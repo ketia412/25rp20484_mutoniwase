@@ -111,7 +111,7 @@ jobs:
     - name: Start application
       run: |
         echo "Starting application..."
-        docker-compose -f ${{ env.COMPOSE_FILE }} up -d --build
+        docker compose -f ${{ env.COMPOSE_FILE }} up -d --build
         sleep 30
     
     - name: Run tests
@@ -128,4 +128,4 @@ jobs:
       if: always()
       run: |
         echo "Cleaning up..."
-        docker-compose -f ${{ env.COMPOSE_FILE }} down -v
+        docker compose -f ${{ env.COMPOSE_FILE }} down -v
