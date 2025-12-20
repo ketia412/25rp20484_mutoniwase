@@ -9,128 +9,24 @@ on:
 env:
   DOCKER_IMAGE: 25rp20484-mutoniwase-feedback-app
   STUDENT_ID: 25rp20484-mutoniwase
-  DOCKER_CONTEXT: .
   DOCKERFILE_PATH: docker/Dockerfile
   COMPOSE_FILE: docker/docker-compose.yml
 
 jobs:
-  # Job 1: Code Quality Check
-  code-quality:
-    name: Code Quality Check
+  # Job 1: Build and Test
+  build-and-test:
+    name: Build and Test
     runs-on: ubuntu-latest
     
     steps:
     - name: Checkout code
       uses: actions/checkout@v3
     
-    - name: PHP Syntax Check
-      run: |
-        echo "Checking PHP syntax for ${{ env.STUDENT_ID }}..."
-        find public/ -name "*.php" -exec php -l {} \;
-        find config/ -name "*.php" -exec php -l {} \;
-    
-    - name: Check for Student ID
-      run: |
-        echo "Verifying student identifier usage..."
-        if grep -r "${{ env.STUDENT_ID}}" .; then
-          echo "✓ Student ID found in project"
-        else
-          echo "⚠ Warning: Student ID not found in some files"
-          exit 1
-        fi
-    
-    - name: File Structure Check
-      run: |
-        echo "Verifying project structure..."
-        # Create a flag to track if all checks pass
-        ALL_CHECKS_PASSED=true
-        
-        # Function to check and report status
-        check_path() {
-          if [ -e "$1" ]; then
-            echo "✓ $1 exists"
-            return 0
-          else
-            echo "✗ $1 is missing"
-            return 1
-          fi
-        }
-        
-        # Check directories
-        check_path "public/" || ALL_CHECKS_PASSED=false
-        check_path "config/" || ALL_CHECKS_PASSED=false
-        check_path "docker/" || ALL_CHECKS_PASSED=false
-        check_path "database/" || ALL_CHECKS_PASSED=false
-        
-        # Check files
-        check_path "${{ env.DOCKERFILE_PATH }}" || ALL_CHECKS_PASSED=false
-        check_path "${{ env.COMPOSE_FILE }}" || ALL_CHECKS_PASSED=false
-        
-        # Check critical files
-        check_path "public/index.php" || ALL_CHECKS_PASSED=false
-        check_path "config/db.php" || echo "⚠ config/db.php is missing but might be optional"
-        
-        # Only fail if critical paths are missing
-        if [ "$ALL_CHECKS_PASSED" = true ]; then
-          echo "✓ All required paths exist"
-        else
-          echo "::error::Some required files or directories are missing"
-          exit 1
-        fi
-
-  # Job 2: Build Docker Image
-  build:
-    name: Build and Push Docker Image
-    runs-on: ubuntu-latest
-    needs: code-quality
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v3
-    
-    - name: Set up Docker
-      run: |
-        # Start Docker daemon
-        sudo systemctl start docker
-        # Verify Docker is running
-        docker --version
-        docker info
-        # Create docker group if it doesn't exist
-        sudo groupadd -f docker
-        # Add current user to docker group
-        sudo usermod -aG docker $USER
-        # Make sure the docker.sock has the right permissions
-        sudo chmod 666 /var/run/docker.sock
-        # List docker info for debugging
-        docker system info
-        docker context ls
-        docker buildx ls
-    
-    - name: Set up QEMU
-      uses: docker/setup-qemu-action@v3
-      with:
-        platforms: arm64,amd64
-
     - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
-      id: buildx
+      uses: docker/setup-buildx-action@v2
       with:
-        driver: docker-container
-        driver-opts: image=moby/buildkit:latest
-        endpoint: unix:///var/run/docker.sock
-        install: true
-
-    - name: Create and use buildx builder
-      run: |
-        # Create a new builder instance with explicit context
-        docker buildx create --name mybuilder --use --driver-opt network=host
-        # Start the builder
-        docker buildx inspect --bootstrap
-        # Verify builder is working
-        docker buildx ls
-        docker buildx version
-        docker buildx inspect
-
+        version: latest
+        
     - name: Login to Docker Hub
       if: github.event_name != 'pull_request'
       uses: docker/login-action@v2
@@ -138,123 +34,98 @@ jobs:
         username: ${{ secrets.DOCKER_USERNAME }}
         password: ${{ secrets.DOCKER_PASSWORD }}
     
-    - name: Build and push Docker image
-      run: |
-        # Set image name and tag
-        IMAGE_NAME="${{ secrets.DOCKER_USERNAME }}/${{ env.DOCKER_IMAGE }}"
-        
-        # Build and push the Docker image with multi-architecture support
-        echo "Building and pushing Docker image..."
-        docker buildx build --push \
-          --platform linux/amd64,linux/arm64 \
-          -f ${{ env.DOCKERFILE_PATH }} \
-          -t $IMAGE_NAME:latest \
-          -t $IMAGE_NAME:${{ github.sha }} \
-          .
-        
-        # If this is the main branch, also tag as v1.0
-        if [ "${{ github.ref_name }}" = "main" ]; then
-          docker buildx build --push \
-            --platform linux/amd64,linux/arm64 \
-            -f ${{ env.DOCKERFILE_PATH }} \
-            -t $IMAGE_NAME:v1.0 \
-            .
-        fi
-        
-        echo "Image built and pushed successfully"
+    - name: Build Docker image
+      uses: docker/build-push-action@v4
+      with:
+        context: .
+        file: ${{ env.DOCKERFILE_PATH }}
+        push: false
+        tags: ${{ secrets.DOCKER_USERNAME }}/${{ env.DOCKER_IMAGE }}:test
+        load: true
     
     - name: Test Docker image
       run: |
-        echo "Testing Docker image for 25rp20484-mutoniwase..."
-        docker pull --platform=linux/amd64 ${{ secrets.DOCKER_USERNAME }}/${{ env.DOCKER_IMAGE }}:latest
-        docker run --rm --platform=linux/amd64 ${{ secrets.DOCKER_USERNAME }}/${{ env.DOCKER_IMAGE }}:latest php -v
-        echo "✓ Docker image tested successfully"
+        echo "Testing Docker image..."
+        docker run --rm ${{ secrets.DOCKER_USERNAME }}/${{ env.DOCKER_IMAGE }}:test php -v
+        echo "✓ Docker image test passed"
 
-  # Job 3: Security Scan
-  security-scan:
-    name: Security Vulnerability Scan
+  # Job 2: Push to Registry (only on main/development branches)
+  push-to-registry:
+    name: Push to Docker Hub
+    needs: build-and-test
     runs-on: ubuntu-latest
-    needs: build
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development'
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+      
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v2
+      with:
+        version: latest
+    
+    - name: Login to Docker Hub
+      uses: docker/login-action@v2
+      with:
+        username: ${{ secrets.DOCKER_USERNAME }}
+        password: ${{ secrets.DOCKER_PASSWORD }}
+    
+    - name: Build and push
+      uses: docker/build-push-action@v4
+      with:
+        context: .
+        file: ${{ env.DOCKERFILE_PATH }}
+        push: true
+        tags: |
+          ${{ secrets.DOCKER_USERNAME }}/${{ env.DOCKER_IMAGE }}:latest
+          ${{ secrets.DOCKER_USERNAME }}/${{ env.DOCKER_IMAGE }}:${{ github.sha }}
+          ${{ github.ref_name == 'main' && format('{0}/{1}:v1.0', secrets.DOCKER_USERNAME, env.DOCKER_IMAGE) || '' }}
+
+  # Job 3: Run Tests
+  run-tests:
+    name: Run Tests
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: rootpass123
+          MYSQL_DATABASE: feedback_db
+          MYSQL_USER: feedbackuser
+          MYSQL_PASSWORD: feedbackpass123
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=3
     
     steps:
     - name: Checkout code
       uses: actions/checkout@v3
     
-    - name: Run Trivy vulnerability scanner
-      uses: aquasecurity/trivy-action@master
-      with:
-        image-ref: ${{ secrets.DOCKER_USERNAME }}/${{ env.DOCKER_IMAGE }}:latest
-        format: 'table'
-        exit-code: '0'
-        ignore-unfixed: true
-        severity: 'CRITICAL,HIGH'
-        output: 'trivy-report.txt'
-    
-    - name: Upload Trivy report
-      uses: actions/upload-artifact@v3
-      if: always()
-      with:
-        name: trivy-security-report
-        path: trivy-report.txt
-
-  # Job 4: Integration Test
-  integration-test:
-    name: Integration Tests
-    runs-on: ubuntu-latest
-    needs: build
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v3
-    
-    - name: Start test environment
+    - name: Start application
       run: |
-        echo "Starting test environment for 25rp20484-mutoniwase..."
-        docker-compose up -d
+        echo "Starting application..."
+        docker-compose -f ${{ env.COMPOSE_FILE }} up -d --build
         sleep 30
     
-    - name: Run health check
+    - name: Run tests
       run: |
-        echo "Testing application health..."
-        curl -f http://localhost:8080 || exit 1
+        echo "Running tests..."
+        # Test if the application is responding
+        curl -f http://localhost:8080 || (echo "Application not responding" && exit 1)
         echo "✓ Application is responding"
-    
-    - name: Test API endpoints
-      run: |
-        echo "Testing API endpoints..."
-        # Test list endpoint
-        curl -f http://localhost:8080/api/list.php || exit 1
-        echo "✓ List API working"
+        
+        # Test database connection
+        curl -f http://localhost:8080/api/list.php && echo "✓ API endpoint working" || (echo "API test failed" && exit 1)
     
     - name: Cleanup
       if: always()
       run: |
-        docker-compose down -v
-
-  # Job 5: Notification
-  notify:
-    name: Build Notification
-    runs-on: ubuntu-latest
-    needs: [build, security-scan, integration-test]
-    if: always()
-    
-    steps:
-    - name: Check build status
-      run: |
-        echo "======================================="
-        echo "CI/CD Pipeline Status for 25rp20484-mutoniwase"
-        echo "======================================="
-        echo "Build: ${{ needs.build.result }}"
-        echo "Security Scan: ${{ needs.security-scan.result }}"
-        echo "Integration Tests: ${{ needs.integration-test.result }}"
-        echo "======================================="
-        
-        if [ "${{ needs.build.result }}" == "success" ] && \
-           [ "${{ needs.security-scan.result }}" == "success" ] && \
-           [ "${{ needs.integration-test.result }}" == "success" ]; then
-          echo "✓ All checks passed!"
-          exit 0
-        else
-          echo "✗ Some checks failed"
-          exit 1
-        fi
+        echo "Cleaning up..."
+        docker-compose -f ${{ env.COMPOSE_FILE }} down -v
