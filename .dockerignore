@@ -3,7 +3,6 @@
 README.md
 docker-compose.override.yml
 *.md
-.dockerignore
 .vscode/
 .idea/
 *.log
@@ -20,3 +19,5 @@ vendor/
 *~
 # Ignore the database file since we're using volumes
 database/feedback.json
+!public/
+!config/

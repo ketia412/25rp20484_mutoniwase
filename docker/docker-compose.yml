@@ -15,9 +15,16 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
       - ../database/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ../logs/mysql:/var/log/mysql
     networks:
       - feedback-network
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass123"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
   # PHP Application
   app:
@@ -33,8 +40,11 @@ services:
       DB_NAME: feedback_db
       DB_USER: feedbackuser
       DB_PASS: feedbackpass123
+      APP_ENV: production
+      LOG_LEVEL: info
     depends_on:
-      - mysql
+      mysql:
+        condition: service_healthy
     networks:
       - feedback-network
     restart: unless-stopped
@@ -42,8 +52,20 @@ services:
       - ../public:/var/www/html
       - ../config:/var/www/config
       - ../database:/var/www/database
+      - ../logs/app:/var/log/feedback-app
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health.php"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
-  # PHPMyAdmin (for database management)
+  # PHPMyAdmin
   phpmyadmin:
     image: phpmyadmin:latest
     container_name: 25rp20484-mutoniwase-phpmyadmin
@@ -55,9 +77,86 @@ services:
     ports:
       - "8081:80"
     depends_on:
-      - mysql
+      mysql:
+        condition: service_healthy
     networks:
       - feedback-network
+    restart: unless-stopped
+
+  # Prometheus - Metrics Collection
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: 25rp20484-mutoniwase-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    networks:
+      - feedback-network
+    restart: unless-stopped
+    depends_on:
+      - app
+      - mysql
+
+  # Grafana - Visualization
+  grafana:
+    image: grafana/grafana:latest
+    container_name: 25rp20484-mutoniwase-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+    networks:
+      - feedback-network
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+
+  # Node Exporter - System Metrics
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: 25rp20484-mutoniwase-node-exporter
+    ports:
+      - "9100:9100"
+    networks:
+      - feedback-network
+    restart: unless-stopped
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+
+  # MySQL Exporter - Database Metrics
+  mysql-exporter:
+    image: prom/mysqld-exporter:latest
+    container_name: 25rp20484-mutoniwase-mysql-exporter
+    ports:
+      - "9104:9104"
+    environment:
+      - DATA_SOURCE_NAME=root:rootpass123@(mysql:3306)/
+    networks:
+      - feedback-network
+    restart: unless-stopped
+    depends_on:
+      - mysql
 
 networks:
   feedback-network:
@@ -67,3 +166,7 @@ networks:
 volumes:
   mysql_data:
     name: 25rp20484-mutoniwase-mysql-data
+  prometheus_data:
+    name: 25rp20484-mutoniwase-prometheus-data
+  grafana_data:
+    name: 25rp20484-mutoniwase-grafana-data

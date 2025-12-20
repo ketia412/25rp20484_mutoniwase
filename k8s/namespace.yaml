@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: 25rp20484-mutoniwase
+  labels:
+    project: feedback-management-system
+    student-id: 25rp20484-mutoniwase
+    environment: production
+    managed-by: kubernetes

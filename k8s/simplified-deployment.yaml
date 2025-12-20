@@ -1,0 +1,29 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: feedback-app
+  namespace: 25rp20484-mutoniwase
+  labels:
+    app: feedback-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: feedback-app
+  template:
+    metadata:
+      labels:
+        app: feedback-app
+    spec:
+      containers:
+      - name: feedback-app
+        image: ketia123/feedback-app:latest
+        ports:
+        - containerPort: 80
+        volumeMounts:
+        - name: feedback-data
+          mountPath: /var/www/database
+          subPath: database
+      volumes:
+      - name: feedback-data
+        emptyDir: {}

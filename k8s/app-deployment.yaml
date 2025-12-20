@@ -1,0 +1,151 @@
+# PersistentVolumeClaim for feedback data
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: feedback-data-pvc
+  namespace: 25rp20484-mutoniwase
+  labels:
+    student-id: 25rp20484-mutoniwase
+    app: feedback-app
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: hostpath
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: feedback-app
+  namespace: 25rp20484-mutoniwase
+  labels:
+    app: feedback-app
+    student-id: 25rp20484-mutoniwase
+    tier: frontend
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: feedback-app
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: feedback-app
+        student-id: 25rp20484-mutoniwase
+        tier: frontend
+        version: v1.0
+    spec:
+      # Init container to set up permissions
+      initContainers:
+      - name: setup-permissions
+        image: busybox:latest
+        command:
+        - sh
+        - -c
+        - |
+          mkdir -p /var/www/database
+          chown -R 33:33 /var/www
+          chmod -R 775 /var/www/database
+          touch /var/www/database/feedback.json
+          chown 33:33 /var/www/database/feedback.json
+          chmod 664 /var/www/database/feedback.json
+        volumeMounts:
+        - name: feedback-data
+          mountPath: /var/www/database
+        - name: app-files
+          mountPath: /var/www/html
+        - name: app-config
+          mountPath: /var/www/config
+      
+      containers:
+      - name: feedback-app
+        image: ketia123/25rp20484-mutoniwase-feedback-app:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 80
+          name: http
+          protocol: TCP
+        env:
+        - name: DB_HOST
+          value: "mysql-service"
+        - name: DB_NAME
+          value: "feedback_db"
+        - name: DB_USER
+          value: "feedbackuser"
+        - name: DB_PASS
+          value: "feedbackpass123"
+        - name: STUDENT_ID
+          value: "25rp20484-mutoniwase"
+        - name: DATA_DIR
+          value: "/var/www/data"
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "200m"
+        volumeMounts:
+        - name: feedback-data
+          mountPath: /var/www/database
+          subPath: database
+        - name: app-files
+          mountPath: /var/www/html
+        - name: app-config
+          mountPath: /var/www/config
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 80
+            scheme: HTTP
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          successThreshold: 1
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+            scheme: HTTP
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          successThreshold: 1
+          failureThreshold: 3
+      
+      volumes:
+      - name: feedback-data
+        persistentVolumeClaim:
+          claimName: feedback-data-pvc
+      - name: app-files
+        emptyDir: {}
+      - name: app-config
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: feedback-app-service
+  namespace: 25rp20484-mutoniwase
+  labels:
+    student-id: 25rp20484-mutoniwase
+    app: feedback-app
+spec:
+  type: NodePort
+  selector:
+    app: feedback-app
+  ports:
+  - port: 80
+    targetPort: 80
+    nodePort: 30080
+    protocol: TCP
+    name: http
+  sessionAffinity: ClientIP

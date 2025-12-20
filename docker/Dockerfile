@@ -1,35 +1,47 @@
-# Dockerfile for 25rp20484-mutoniwase Feedback System
 FROM php:8.1-apache
 
-# Install PHP extensions
-RUN docker-php-ext-install mysqli pdo pdo_mysql
+# Install PHP extensions and required tools
+RUN apt-get update && apt-get install -y \
+    libzip-dev \
+    unzip \
+    && docker-php-ext-install opcache pdo_mysql zip
 
-# Enable Apache mod_rewrite
-RUN a2enmod rewrite
+# Enable Apache modules
+RUN a2enmod rewrite headers
+
+# Remove default index.html if it exists
+RUN rm -f /var/www/html/index.html
 
 # Set working directory
 WORKDIR /var/www
 
 # Copy application files
-COPY public/ /var/www/html/
-COPY config/ /var/www/config/
-COPY database/ /var/www/database/
+COPY --chown=www-data:www-data public/ /var/www/html/
+COPY --chown=www-data:www-data config/ /var/www/config/
 
-# Set permissions
-RUN chown -R www-data:www-data /var/www/html
-RUN chmod -R 755 /var/www/html
+# Set up Apache configuration
+RUN echo '<VirtualHost *:80>\n\
+    ServerAdmin webmaster@localhost\n\
+    DocumentRoot /var/www/html\n\
+    \n\
+    <Directory /var/www/html>\n\
+        Options Indexes FollowSymLinks\n\
+        AllowOverride All\n\
+        Require all granted\n\
+    </Directory>\n\
+    \n       ErrorLog ${APACHE_LOG_DIR}/error.log\n\
+    CustomLog ${APACHE_LOG_DIR}/access.log combined\n\
+</VirtualHost>' > /etc/apache2/sites-available/000-default.conf
 
-# Configure Apache
-RUN echo '\n<VirtualHost *:80>\n    DocumentRoot /var/www/html\n    <Directory /var/www/html>\n        Options Indexes FollowSymLinks\n        AllowOverride All\n        Require all granted\n    </Directory>\n</VirtualHost>' > /etc/apache2/sites-available/000-default.conf
+# Create feedback.json with correct permissions
+RUN mkdir -p /var/www/database && \
+    touch /var/www/database/feedback.json && \
+    chown -R www-data:www-data /var/www && \
+    chmod -R 775 /var/www/database && \
+    chmod 664 /var/www/database/feedback.json
 
 # Expose port
 EXPOSE 80
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=3s \
-  CMD curl -f http://localhost/ || exit 1
-
-# Labels
-LABEL maintainer="25rp20484-mutoniwase"
-LABEL project="feedback-management-system"
-LABEL version="1.0"
+# Start Apache
+CMD ["apache2-foreground"]
