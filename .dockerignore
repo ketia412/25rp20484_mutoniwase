@@ -1,0 +1,22 @@
+.git
+.gitignore
+README.md
+docker-compose.override.yml
+*.md
+.dockerignore
+.vscode/
+.idea/
+*.log
+.env
+*.sqlite
+*.sqlite3
+.DS_Store
+Thumbs.db
+node_modules/
+vendor/
+*.bak
+*.swp
+*.swo
+*~
+# Ignore the database file since we're using volumes
+database/feedback.json

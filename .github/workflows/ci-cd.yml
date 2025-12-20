@@ -9,6 +9,9 @@ on:
 env:
   DOCKER_IMAGE: 25rp20484-mutoniwase-feedback-app
   STUDENT_ID: 25rp20484-mutoniwase
+  DOCKER_CONTEXT: .
+  DOCKERFILE_PATH: docker/Dockerfile
+  COMPOSE_FILE: docker/docker-compose.yml
 
 jobs:
   # Job 1: Code Quality Check
@@ -22,25 +25,58 @@ jobs:
     
     - name: PHP Syntax Check
       run: |
-        echo "Checking PHP syntax for 25rp20484-mutoniwase..."
-        find app/ -name "*.php" -exec php -l {} \; || echo "No PHP files found"
+        echo "Checking PHP syntax for ${{ env.STUDENT_ID }}..."
+        find public/ -name "*.php" -exec php -l {} \;
+        find config/ -name "*.php" -exec php -l {} \;
     
     - name: Check for Student ID
       run: |
         echo "Verifying student identifier usage..."
-        if grep -r "25rp20484-mutoniwase" .; then
+        if grep -r "${{ env.STUDENT_ID}}" .; then
           echo "✓ Student ID found in project"
         else
           echo "⚠ Warning: Student ID not found in some files"
+          exit 1
         fi
     
     - name: File Structure Check
       run: |
         echo "Verifying project structure..."
-        test -d app/ && echo "✓ app/ directory exists"
-        test -d k8s/ && echo "✓ k8s/ directory exists"
-        test -f docker/Dockerfile && echo "✓ Dockerfile exists"
-        test -f docker-compose.yml && echo "✓ docker-compose.yml exists"
+        # Create a flag to track if all checks pass
+        ALL_CHECKS_PASSED=true
+        
+        # Function to check and report status
+        check_path() {
+          if [ -e "$1" ]; then
+            echo "✓ $1 exists"
+            return 0
+          else
+            echo "✗ $1 is missing"
+            return 1
+          fi
+        }
+        
+        # Check directories
+        check_path "public/" || ALL_CHECKS_PASSED=false
+        check_path "config/" || ALL_CHECKS_PASSED=false
+        check_path "docker/" || ALL_CHECKS_PASSED=false
+        check_path "database/" || ALL_CHECKS_PASSED=false
+        
+        # Check files
+        check_path "${{ env.DOCKERFILE_PATH }}" || ALL_CHECKS_PASSED=false
+        check_path "${{ env.COMPOSE_FILE }}" || ALL_CHECKS_PASSED=false
+        
+        # Check critical files
+        check_path "public/index.php" || ALL_CHECKS_PASSED=false
+        check_path "config/db.php" || echo "⚠ config/db.php is missing but might be optional"
+        
+        # Only fail if critical paths are missing
+        if [ "$ALL_CHECKS_PASSED" = true ]; then
+          echo "✓ All required paths exist"
+        else
+          echo "::error::Some required files or directories are missing"
+          exit 1
+        fi
 
   # Job 2: Build Docker Image
   build:

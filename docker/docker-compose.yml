@@ -1,0 +1,69 @@
+version: '3.8'
+
+services:
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: 25rp20484-mutoniwase-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass123
+      MYSQL_DATABASE: feedback_db
+      MYSQL_USER: feedbackuser
+      MYSQL_PASSWORD: feedbackpass123
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ../database/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - feedback-network
+    restart: unless-stopped
+
+  # PHP Application
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: 25rp20484-mutoniwase-app
+    image: 25rp20484-mutoniwase/feedback-app:v1.0
+    ports:
+      - "8080:80"
+    environment:
+      DB_HOST: mysql
+      DB_NAME: feedback_db
+      DB_USER: feedbackuser
+      DB_PASS: feedbackpass123
+    depends_on:
+      - mysql
+    networks:
+      - feedback-network
+    restart: unless-stopped
+    volumes:
+      - ../public:/var/www/html
+      - ../config:/var/www/config
+      - ../database:/var/www/database
+
+  # PHPMyAdmin (for database management)
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: 25rp20484-mutoniwase-phpmyadmin
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      PMA_USER: root
+      PMA_PASSWORD: rootpass123
+    ports:
+      - "8081:80"
+    depends_on:
+      - mysql
+    networks:
+      - feedback-network
+
+networks:
+  feedback-network:
+    driver: bridge
+    name: 25rp20484-mutoniwase-network
+
+volumes:
+  mysql_data:
+    name: 25rp20484-mutoniwase-mysql-data
