@@ -95,14 +95,16 @@ jobs:
         # Verify Docker is running
         docker --version
         docker info
-        # Add current user to docker group (if not already)
-        sudo usermod -aG docker $USER
         # Create docker group if it doesn't exist
         sudo groupadd -f docker
-        # Apply group changes
-        newgrp docker
-        # Verify Docker can be used
-        docker ps
+        # Add current user to docker group
+        sudo usermod -aG docker $USER
+        # Make sure the docker.sock has the right permissions
+        sudo chmod 666 /var/run/docker.sock
+        # List docker info for debugging
+        docker system info
+        docker context ls
+        docker buildx ls
     
     - name: Set up QEMU
       uses: docker/setup-qemu-action@v3
@@ -115,17 +117,19 @@ jobs:
       with:
         driver: docker-container
         driver-opts: image=moby/buildkit:latest
+        endpoint: unix:///var/run/docker.sock
+        install: true
 
     - name: Create and use buildx builder
-      env:
-        BUILDX_BUILDER: mybuilder
       run: |
-        # Create a new builder instance
-        docker buildx create --name $BUILDX_BUILDER --driver docker-container --use
+        # Create a new builder instance with explicit context
+        docker buildx create --name mybuilder --use --driver-opt network=host
         # Start the builder
         docker buildx inspect --bootstrap
         # Verify builder is working
         docker buildx ls
+        docker buildx version
+        docker buildx inspect
 
     - name: Login to Docker Hub
       if: github.event_name != 'pull_request'
