@@ -88,23 +88,19 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v3
     
-    - name: Set up Docker environment
-      run: |
-        echo "Setting up Docker environment..."
-        docker --version
-        
-        # Create Docker config directory if it doesn't exist
-        mkdir -p ~/.docker
-        
-        # Create a basic Docker config file
-        echo '{"experimental": "enabled"}' > ~/.docker/config.json
-        
-        # Set environment variables for Docker
-        echo "DOCKER_CLI_EXPERIMENTAL=enabled" >> $GITHUB_ENV
-        
-        # Login to Docker Hub
-        echo "${{ secrets.DOCKER_PASSWORD }}" | docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
-        echo "Successfully set up Docker environment"
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+      with:
+        driver: docker
+        install: true
+        use: true
+        driver-opts: network=host
+    
+    - name: Login to Docker Hub
+      uses: docker/login-action@v2
+      with:
+        username: ${{ secrets.DOCKER_USERNAME }}
+        password: ${{ secrets.DOCKER_PASSWORD }}
     
     - name: Build and push Docker image
       run: |
